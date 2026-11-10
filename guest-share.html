@@ -261,6 +261,13 @@ tr:hover td{background:#fafafa}
     <label style="font-size:12px;display:flex;align-items:center;gap:6px;margin-top:8px">
       <input type="checkbox" id="seat-child-cb"> 指派為兒童座位（點選賓客前先勾選）
     </label>
+    <div class="fg" id="seat-alias-wrap" style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px" hidden>
+      <label>這個座位的別名（例如同行者的真實姓名；只影響座位表顯示，留空就顯示賓客姓名）</label>
+      <div style="display:flex;gap:8px">
+        <input type="text" class="si" id="seat-alias-input" maxlength="20" placeholder="例：Joanna 的朋友小美" style="flex:1;margin-bottom:0">
+        <button type="button" class="btn bgh bsm" onclick="saveSeatAlias()">儲存別名</button>
+      </div>
+    </div>
     <div class="fg" style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px">
       <label>或者：先佔位（人還沒填表單，但想先留位子）</label>
       <div style="display:flex;gap:8px">
@@ -516,7 +523,7 @@ function createSeatEl(t, side, idx, entry) {
   const placeholder = isPlaceholder(entry);
   const guestName = placeholder ? entry.label : (entry && entry.name ? entry.name : '');
   const alias = (!placeholder && entry && entry.alias) ? String(entry.alias) : '';
-  const name = alias || guestName; // 有別名就顯示別名（別名只在 wedding_1.html 編輯）
+  const name = alias || guestName; // 有別名就顯示別名（可在座位視窗編輯）
   const isChild = !!(entry && !placeholder && entry.child);
   const sideClass = (name && !placeholder) ? 'side-' + (entry.side || 'none') : '';
   const batchIdx = batchSelection.findIndex(x => x.t === t && x.side === side && x.idx === idx);
@@ -686,6 +693,10 @@ function openSeatModal(t, side, idx) {
   document.getElementById('seat-clear-btn').hidden = !current;
   document.getElementById('seat-child-cb').checked = !!(current && !isPlaceholder(current) && current.child);
   document.getElementById('seat-placeholder-input').value = isPlaceholder(current) ? current.label : '';
+  // 別名只有「已指派賓客」的座位才有意義（空位、佔位不顯示）
+  const hasGuest = !!current && !isPlaceholder(current);
+  document.getElementById('seat-alias-wrap').hidden = !hasGuest;
+  document.getElementById('seat-alias-input').value = hasGuest && current.alias ? current.alias : '';
   renderPickList('');
   document.getElementById('seat-ov').classList.add('open');
 }
@@ -716,8 +727,22 @@ function renderPickList(search) {
 
 async function assignSeat(entry) {
   const { t, side, idx } = seatCtx;
-  // 這裡重新指派賓客，不帶入舊座位的別名（別名只在 wedding_1.html 編輯）
+  // 這裡重新指派賓客，不帶入舊座位的別名（要設別名請用「儲存別名」）
   seatSnapshot.seats[t][side][idx] = entry ? { ...entry, child: document.getElementById('seat-child-cb').checked } : null;
+  closeSeatModal();
+  renderSeating();
+  await saveSeatsToBackend();
+}
+
+// 只修改這個座位的別名，不動賓客、兒童旗標；留空代表清除別名
+async function saveSeatAlias() {
+  const { t, side, idx } = seatCtx;
+  const current = seatSnapshot.seats[t][side][idx];
+  if (!current || isPlaceholder(current)) return;
+  const alias = document.getElementById('seat-alias-input').value.trim();
+  const next = { ...current };
+  if (alias) next.alias = alias; else delete next.alias;
+  seatSnapshot.seats[t][side][idx] = next;
   closeSeatModal();
   renderSeating();
   await saveSeatsToBackend();
